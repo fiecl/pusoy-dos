@@ -12,6 +12,7 @@ import { PublicPlayer } from '../../models/game.models';
       <app-avatar
         [theme]="player.theme"
         [active]="isActive"
+        [avatarUrl]="player.avatarUrl"
         size="md"
       />
       <div class="info">

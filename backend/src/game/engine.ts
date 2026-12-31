@@ -34,6 +34,7 @@ export interface CreateGameOptions {
   endMode: EndMode;
   names?: string[];
   themes?: PlayerTheme[];
+  avatars?: (string | undefined)[];
 }
 
 export function createGame(opts: CreateGameOptions): GameState {
@@ -43,6 +44,7 @@ export function createGame(opts: CreateGameOptions): GameState {
 
   const names = opts.names ?? defaultPlayerNames();
   const themes = opts.themes ?? defaultPlayerThemes();
+  const avatars = opts.avatars ?? [undefined, undefined, undefined, undefined];
 
   const players: Player[] = hands.map((hand, i) => ({
     id: i,
@@ -52,6 +54,7 @@ export function createGame(opts: CreateGameOptions): GameState {
     hand,
     passed: false,
     theme: themes[i],
+    avatarUrl: avatars[i],
   }));
 
   return {
@@ -298,9 +301,14 @@ function ordinal(n: number): string {
   return `${n}th`;
 }
 
+const SUIT_UI: Record<string, string> = { C: '♣', S: '♠', H: '♥', D: '♦' };
+const RANK_UI: Record<number, string> = {
+  3:'3',4:'4',5:'5',6:'6',7:'7',8:'8',9:'9',10:'10',
+  11:'J',12:'Q',13:'K',14:'A',15:'2',
+};
 export function describeCombo(c: Combo): string {
-  const ids = c.cards.map(x => x.id).join(' ');
-  return `${c.type} [${ids}]`;
+  const cards = c.cards.map(x => `${RANK_UI[x.rank]}${SUIT_UI[x.suit]}`).join(' ');
+  return `${c.type.replace('_', ' ')} [${cards}]`;
 }
 
 export function publicState(state: GameState): PublicGameState {
@@ -316,6 +324,7 @@ export function publicState(state: GameState): PublicGameState {
       handSize: p.handSize,
       passed: p.passed,
       theme: p.theme,
+      avatarUrl: p.avatarUrl,
     })),
     currentPlayer: state.currentPlayer,
     currentCombo: state.currentCombo,

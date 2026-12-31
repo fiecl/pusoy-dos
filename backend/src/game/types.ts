@@ -60,6 +60,7 @@ export interface Player {
   hand: Card[];
   passed: boolean;
   theme: PlayerTheme;
+  avatarUrl?: string;
 }
 
 export interface PublicPlayer {
@@ -69,6 +70,7 @@ export interface PublicPlayer {
   handSize: number;
   passed: boolean;
   theme: PlayerTheme;
+  avatarUrl?: string;
 }
 
 export interface TrickEntry {

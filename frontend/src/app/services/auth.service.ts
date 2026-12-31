@@ -14,6 +14,7 @@ export interface User {
   id: string;
   username: string;
   createdAt: string;
+  avatarUrl: string | null;
   stats: UserStats;
 }
 
@@ -81,6 +82,12 @@ export class AuthService {
     } catch {
       return null;
     }
+  }
+
+  /** Replace the current user with an updated version (e.g. after avatar upload). */
+  updateUser(u: User): void {
+    this.user.set(u);
+    localStorage.setItem(USER_KEY, JSON.stringify(u));
   }
 
   private setSession(r: AuthResponse): void {

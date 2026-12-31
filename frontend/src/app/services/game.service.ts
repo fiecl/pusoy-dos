@@ -43,4 +43,9 @@ export class GameService {
       `${this.base}/match/${id}/next-round`, {}, this.opts(),
     );
   }
+  autoPlay(id: string): Observable<PublicMatch> {
+    return this.http.post<PublicMatch>(
+      `${this.base}/match/${id}/auto-play`, {}, this.opts(),
+    );
+  }
 }

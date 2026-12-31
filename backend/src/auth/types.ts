@@ -11,13 +11,14 @@ export interface UserRecord {
   username: string;
   passwordHash: string;
   createdAt: string;
+  avatarPath: string | null;
   stats: UserStats;
 }
 
-/** Shape sent to the client — no password hash. */
 export interface PublicUser {
   id: string;
   username: string;
   createdAt: string;
+  avatarUrl: string | null;
   stats: UserStats;
 }

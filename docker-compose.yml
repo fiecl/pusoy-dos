@@ -25,9 +25,12 @@ services:
       - PORT=8004
       - DATABASE_URL=postgres://pusoy:pusoy@postgres:5432/pusoy_dos
       - JWT_SECRET=${JWT_SECRET:-dev-pusoy-dos-secret-change-me}
+      - UPLOADS_DIR=/data/uploads
     depends_on:
       postgres:
         condition: service_healthy
+    volumes:
+      - pusoy-uploads:/data/uploads
     ports:
       - "8004:8004"
     restart: unless-stopped
@@ -43,3 +46,4 @@ services:
 
 volumes:
   pusoy-postgres-data:
+  pusoy-uploads:

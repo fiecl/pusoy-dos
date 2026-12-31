@@ -15,6 +15,7 @@ function rowToUser(row: any): UserRecord {
     username: row.username,
     passwordHash: row.password_hash,
     createdAt: row.created_at.toISOString(),
+    avatarPath: row.avatar_path ?? null,
     stats: {
       matchesPlayed: row.matches_played,
       matchesWon: row.matches_won,
@@ -30,6 +31,7 @@ function toPublic(u: UserRecord): PublicUser {
     id: u.id,
     username: u.username,
     createdAt: u.createdAt,
+    avatarUrl: u.avatarPath ? `/api/uploads/${u.id}/${u.avatarPath}` : null,
     stats: { ...u.stats },
   };
 }
@@ -85,10 +87,25 @@ class UserStore {
     return toPublic(rowToUser(row.rows[0]));
   }
 
-  /** Called at end of match — increments the account's stats. */
+  /** Internal: fetch raw record (not public). */
+  async getRaw(id: string): Promise<UserRecord | null> {
+    const row = await pool.query('SELECT * FROM users WHERE id = $1', [id]);
+    if (!row.rowCount || row.rowCount === 0) return null;
+    return rowToUser(row.rows[0]);
+  }
+
+  async setAvatarPath(userId: string, path: string | null): Promise<PublicUser | null> {
+    const r = await pool.query(
+      'UPDATE users SET avatar_path = $2 WHERE id = $1 RETURNING *',
+      [userId, path],
+    );
+    if (!r.rowCount || r.rowCount === 0) return null;
+    return toPublic(rowToUser(r.rows[0]));
+  }
+
   async recordMatchResult(
     userId: string,
-    finalPlace: number,     // 1..4
+    finalPlace: number,
     roundsPlayedCount: number,
     roundsWonCount: number,
     totalPoints: number,
@@ -123,6 +140,7 @@ export interface StoredMatchInput {
   finalScores: number[];
   overallWinner: number | null;
   playerNames: string[];
+  gameType?: string;
   roundResults: {
     round: number;
     finishers: number[];
@@ -137,12 +155,13 @@ export async function recordMatchHistory(input: StoredMatchInput): Promise<void>
     await client.query(
       `INSERT INTO matches
          (id, user_id, difficulty, end_mode, rounds, final_scores,
-          overall_winner, player_names)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+          overall_winner, player_names, game_type)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
        ON CONFLICT (id) DO NOTHING`,
       [
         input.matchId, input.userId, input.difficulty, input.endMode,
         input.rounds, input.finalScores, input.overallWinner, input.playerNames,
+        input.gameType ?? 'pusoy-dos',
       ],
     );
     for (const r of input.roundResults) {
@@ -160,29 +179,4 @@ export async function recordMatchHistory(input: StoredMatchInput): Promise<void>
   } finally {
     client.release();
   }
-}
-
-/** Recent finished matches for a user (for a future history view). */
-export async function getUserMatches(userId: string, limit = 20) {
-  const res = await pool.query(
-    `SELECT m.*,
-            COALESCE(
-              json_agg(
-                json_build_object(
-                  'round', r.round_num,
-                  'finishers', r.finishers,
-                  'pointsThisRound', r.points_this_round
-                ) ORDER BY r.round_num
-              ) FILTER (WHERE r.id IS NOT NULL),
-              '[]'
-            ) AS round_results
-     FROM matches m
-     LEFT JOIN round_results r ON r.match_id = m.id
-     WHERE m.user_id = $1
-     GROUP BY m.id
-     ORDER BY m.finished_at DESC
-     LIMIT $2`,
-    [userId, limit],
-  );
-  return res.rows;
 }

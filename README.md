@@ -1,6 +1,6 @@
-# Pusoy Dos
+# Pusoy Dos + Ascend
 
-A fullstack web implementation of the Filipino card game **Pusoy Dos**. Register an account (or play as guest), run multi-round matches against three CPU opponents (Ichika, Saki, Honami) with selectable difficulty, end-of-round mode, cumulative scoring, and an end-of-match placement trend chart.
+A fullstack web implementation of two card-shedding games — the Filipino classic **Pusoy Dos** and a newer **Ascend: Battle of Ranks** (Reversal tokens, penalty scoring). Register, play against three CPU opponents, customize their names + avatars, and track your stats across matches.
 
 ## Stack
 
@@ -8,19 +8,73 @@ A fullstack web implementation of the Filipino card game **Pusoy Dos**. Register
 |----------|-------------------------------------------------|
 | Frontend | Angular 17 (standalone components, signals)     |
 | Backend  | Node.js + Express + TypeScript                  |
-| Database | Postgres 16 (users + finished-match history)    |
+| Database | Postgres 16 (users, finished matches, CPU profiles) |
 | Auth     | Bcrypt-hashed passwords + JWT bearer tokens     |
+| Uploads  | Multer disk storage, served via `/api/uploads`  |
 | Dev-ops  | Docker + docker-compose, nginx proxying `/api`  |
 
 ## Ports
 
-| Service  | Port  | Notes                             |
-|----------|-------|-----------------------------------|
-| Frontend | 4204  | Nginx-served SPA                  |
-| Backend  | 8004  | Express API                       |
-| Postgres | 5437  | Host port; container uses 5432    |
+| Service  | Port  |
+|----------|-------|
+| Frontend | 4204  |
+| Backend  | 8004  |
+| Postgres | 5437  |
 
-A named volume `pusoy-postgres-data` persists the DB across rebuilds.
+Named volumes: `pusoy-postgres-data`, `pusoy-uploads`.
+
+## Games
+
+### Pusoy Dos (Filipino classic)
+- 4 players, 1 deck, 13 cards each.
+- First-out wins each round. Pick "First winner" (ends immediately) or "Keep playing" (continues until 3 are out).
+- Points per round: 1st=3, 2nd=2, 3rd=1, last=0. Highest total wins the match.
+
+### Ascend: Battle of Ranks
+Based on the Ascend Rulebook v1.2. Two modes are available:
+
+**Classic** — 4 players, 1 deck, 5 rounds:
+- First-out wins each round; penalty = cards × rate (1–5=1pt, 6–9=2pt, 10–12=3pt, 13=4pt).
+- Lowest cumulative penalty wins the match.
+
+**Survival Royale** — up to 17 players, auto-scaling decks:
+- Round continues until only one player has cards — they're eliminated.
+- Survivors redeal fresh 13-card hands; Reversal tokens replenish.
+- Repeat until one champion remains.
+- Deck count scales with the field (ceil(N/4)): 17p=5 decks, 13p=4, 9p=3, 5p=2, 4p=1.
+- Round-end summary shows survivors vs. the newly eliminated player.
+- Match end shows the elimination order with the champion at the top.
+
+**Shared across both modes:**
+- Combos: single, pair, triple, **four-of-a-kind (4 cards)**, and 5-card plays: `straight < flush < full house < four+kicker < straight flush < five of a kind`.
+- **Flush allows repeated ranks** (e.g. 3♥ 3♥ 8♥ J♥ A♥).
+- **Reversal token** — 1 per player per round. Activate before an opening play; it flips rank direction (3 becomes highest) for the whole sequence. Suits + straight validity unchanged. Normal ranks return when the table clears.
+- When multiple decks make all three 3♣ copies land in the reserve, a random leader opens with any legal combo (no 3♣ requirement that round).
+
+**Still deferred** (not yet implemented): Rapid Survival and Knockout Survival formats (eliminate many per round), team battle, chaos mode, 18–20 player rooms.
+
+## Shared rules
+
+- **Rank order (low → high):** 3, 4, 5, …, J, Q, K, A, **2**.
+- **Suit order (low → high):** ♣ Clubs < ♠ Spades < ♥ Hearts < **♦** Diamonds.
+- **3♣ opens** each round and must be in the opening play.
+
+## Player customization
+
+Signed-in users can personalise every seat at the table — their own avatar and the three CPU opponents (Ichika, Saki, Honami by default). Click **🎨 Customize CPUs** on the home screen.
+
+- **Rename** each CPU (3–20 chars). Your own username is set at sign-up and shown locked.
+- **Upload a profile picture** for yourself or any CPU (PNG/JPEG/WebP/GIF, max 2 MB).
+- **Interactive circular cropper** — every image upload opens a modal with zoom, rotate, flip, and pan. The output is a 256×256 PNG, saved to `/api/uploads/<userId>/<player|cpu_slot>.png`.
+- Changes persist across sessions in Postgres (`users.avatar_path`, `cpu_profiles.avatar_path`) and apply to every future match in both games.
+
+## CPU difficulty
+
+| Level   | Behaviour                                                                  |
+|---------|-----------------------------------------------------------------------------|
+| Easy    | Minimum legal combos, no strategy.                                         |
+| Medium  | Prefers singles leading, saves bombs for high plays.                       |
+| Hard    | Reads opponent hand sizes, takes control in endgame, saves 2s.             |
 
 ## Run with Docker
 
@@ -30,70 +84,42 @@ docker compose up --build
 
 - Frontend: <http://localhost:4204>
 - Backend:  <http://localhost:8004/api/health>
-- Postgres: `psql postgres://pusoy:pusoy@localhost:5437/pusoy_dos`
 
-### Environment variables
-
-| Name         | Default                                         | Where     |
-|--------------|-------------------------------------------------|-----------|
-| `DATABASE_URL` | `postgres://pusoy:pusoy@postgres:5432/pusoy_dos` | backend |
-| `JWT_SECRET`   | dev placeholder — **override in prod**         | backend |
-| `PORT`         | 8004                                           | backend |
-
-You can override `JWT_SECRET` from your shell:
-```bash
-JWT_SECRET=your-strong-random-secret docker compose up --build
-```
-
-## Persisted state
-
-- **Users** (username, bcrypt hash, created_at, lifetime stats) → `users` table
-- **Finished matches** (config, final scores, overall winner, player names) → `matches` table
-- **Round results per match** (finishers, points) → `round_results` table
-
-In-progress match state stays in memory on the backend — a restart mid-match loses the current game, but accounts, stats and history survive.
-
-### Reset the DB
-```bash
-docker compose down -v   # removes the pusoy-postgres-data volume
-docker compose up --build
-```
-
-## Features
-
-- **Accounts** — register / sign in with username + password, or play as guest.
-- **Match modes** — "First winner" (ends when one player empties their hand) or "Keep playing" (continues until 3 players are out).
-- **Rounds + scoring** — pick 1/3/5/7/10 rounds. Points per place: 1st=3, 2nd=2, 3rd=1, last=0.
-- **CPU difficulty** — easy / medium / hard, each with distinctly different behaviour.
-- **Match-end screen** — final standings, per-round breakdown, and an inline SVG placement trend chart.
-- **Modern UI** — glassmorphism panels, drifting-suit ambient background, gradient-circle character avatars, animated card dealing, per-turn CPU animation.
-
-## House rules
-
-- **Ranks (low → high):** 3, 4, 5, …, J, Q, K, A, **2**.
-- **Suits (low → high):** ♣ < ♠ < ♥ < **♦**.
-- Player holding **3♣** opens, must include it.
-- Valid combos: single, pair, triple, straight (5), flush (5), full house, 4-of-a-kind + 1 ("bomb"), straight flush.
-
-## API
+## API (summary)
 
 ### Auth
-| Method | Path                     | Body                    | Description                        |
-|--------|--------------------------|-------------------------|------------------------------------|
-| POST   | `/api/auth/register`     | `{ username, password }`| Create account, returns user+token |
-| POST   | `/api/auth/login`        | `{ username, password }`| Sign in, returns user+token        |
-| GET    | `/api/auth/me`           | — (Bearer token)        | Current user                       |
+`POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`
 
-### Match
-Pass `Authorization: Bearer <token>` when signed in — the backend credits stats to the account when the match ends. All match endpoints work without a token too (guest play).
+### Pusoy Dos
+`POST /api/match/new  { difficulty, endMode, rounds }`
+`GET /api/match/:id`
+`POST /api/match/:id/play  { cardIds }`
+`POST /api/match/:id/pass`
+`POST /api/match/:id/next-round`
 
-| Method | Path                            | Body                     | Description                     |
-|--------|---------------------------------|--------------------------|---------------------------------|
-| POST   | `/api/match/new`                | `{ difficulty, endMode, rounds }` | Start a new match      |
-| GET    | `/api/match/:id`                | —                        | Get match state                 |
-| POST   | `/api/match/:id/play`           | `{ cardIds: string[] }`  | Play selected cards             |
-| POST   | `/api/match/:id/pass`           | —                        | Pass on the current trick       |
-| POST   | `/api/match/:id/next-round`     | —                        | Start the next round            |
+### Ascend
+`POST /api/ascend/new  { mode, difficulty, rounds }`
+`GET /api/ascend/:id`
+`POST /api/ascend/:id/play  { cardIds, useReversal }`
+`POST /api/ascend/:id/pass`
+`POST /api/ascend/:id/next-round`
+
+### Users / CPU profile
+`GET /api/users/me/cpus`
+`PUT /api/users/me/cpus/:slot  (multipart: name?, avatar?, removeAvatar?)`
+
+### Uploads
+`GET /api/uploads/<userId>/<file>`  — static, cached 1h.
+
+## Persistence
+
+Tables created idempotently in `backend/src/db/schema.sql`:
+- **users** — id, username, password hash, lifetime stats
+- **matches** — finished matches (both games), with a `game_type` column
+- **round_results** — per-round results for each stored match
+- **cpu_profiles** — one row per user × CPU slot with name + avatar path
+
+In-progress matches stay in memory; restarting the backend loses the active game but accounts, stats, finished matches and CPU customizations all persist.
 
 ## Project layout
 
@@ -101,21 +127,24 @@ Pass `Authorization: Bearer <token>` when signed in — the backend credits stat
 pusoy-dos/
 ├── backend/
 │   ├── src/
-│   │   ├── auth/            # user store (pg-backed), JWT routes
-│   │   ├── db/              # pg pool + schema.sql + init
-│   │   ├── game/            # types, deck, combos, engine, match
-│   │   ├── ai/              # CPU AI (easy / medium / hard)
-│   │   └── server.ts        # Express app, DB init on boot
-│   ├── Dockerfile
-│   └── tsconfig.json
+│   │   ├── auth/            # JWT + bcrypt user store
+│   │   ├── users/           # CPU profile upload routes
+│   │   ├── db/              # pg pool + schema.sql
+│   │   ├── game/            # Pusoy Dos engine + match
+│   │   ├── ai/              # PD AI
+│   │   ├── ascend/          # Ascend engine, combos, match, AI
+│   │   └── server.ts        # Express app, routes for both games
+│   └── Dockerfile
 ├── frontend/
 │   ├── src/app/
-│   │   ├── components/      # login, setup, board, round-end, match-end,
-│   │   │                    # card, opponent, play-area, avatar, history,
-│   │   │                    # scoreboard, floating-cards
-│   │   ├── services/        # auth, game, combo identifier
+│   │   ├── components/
+│   │   │   ├── board/ round-end/ match-end/      (Pusoy Dos)
+│   │   │   ├── ascend-board/ ascend-round-end/ ascend-match-end/
+│   │   │   ├── setup/ login/ cpu-customize/
+│   │   │   ├── card/ avatar/ opponent/ play-area/
+│   │   │   ├── history/ scoreboard/ floating-cards/
+│   │   ├── services/        # auth, game (PD), ascend, profile, combo
 │   │   └── models/          # shared types
-│   ├── Dockerfile
-│   └── nginx.conf           # proxies /api → backend:8004
-└── docker-compose.yml       # postgres + backend + frontend + volume
+│   └── Dockerfile
+└── docker-compose.yml
 ```

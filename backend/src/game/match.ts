@@ -7,7 +7,7 @@ import {
   createGame, defaultPlayerNames, defaultPlayerThemes, publicState,
 } from './engine';
 
-export function createMatch(config: MatchConfig): Match {
+export function createMatch(config: MatchConfig, avatars?: (string | undefined)[]): Match {
   const names = defaultPlayerNames();
   const themes = defaultPlayerThemes();
   const game = createGame({
@@ -15,6 +15,7 @@ export function createMatch(config: MatchConfig): Match {
     endMode: config.endMode,
     names,
     themes,
+    avatars,
   });
   return {
     id: uuid(),
@@ -69,11 +70,13 @@ function pickOverallWinner(scores: number[]): number {
 export function startNextRound(match: Match): void {
   if (!match.game.roundOver || match.matchOver) return;
   match.currentRound += 1;
+  const avatars = match.game.players.map(p => p.avatarUrl);
   match.game = createGame({
     difficulty: match.config.difficulty,
     endMode: match.config.endMode,
     names: match.playerNames,
     themes: match.playerThemes,
+    avatars,
   });
 }
 
