@@ -23,10 +23,7 @@ import { CardComponent } from '../card/card.component';
 
         <div *ngFor="let play of reversed; let i = index" class="entry">
           <div class="entry-head">
-            <div
-              class="dot"
-              [style.background]="themeFor(play.playerId)"
-            ></div>
+            <div class="dot" [style.background]="themeFor(play.playerId)"></div>
             <div class="who">{{ nameFor(play.playerId) }}</div>
             <div class="type">{{ typeLabel(play) }}</div>
           </div>
@@ -35,6 +32,7 @@ import { CardComponent } from '../card/card.component';
               *ngFor="let c of play.combo.cards"
               [card]="c"
               [disabled]="true"
+              size="small"
             />
           </div>
         </div>
@@ -69,10 +67,7 @@ import { CardComponent } from '../card/card.component';
       text-transform: uppercase;
       color: var(--gold);
     }
-    .count {
-      font-size: 11px;
-      color: var(--muted);
-    }
+    .count { font-size: 11px; color: var(--muted); }
     .scroll {
       flex: 1;
       overflow-y: auto;
@@ -114,11 +109,7 @@ import { CardComponent } from '../card/card.component';
       border-radius: 50%;
       flex-shrink: 0;
     }
-    .who {
-      font-weight: 700;
-      font-size: 12px;
-      color: var(--paper);
-    }
+    .who { font-weight: 700; font-size: 12px; color: var(--paper); }
     .type {
       font-size: 10px;
       color: var(--accent);
@@ -128,11 +119,8 @@ import { CardComponent } from '../card/card.component';
     }
     .mini-cards {
       display: flex;
-      gap: 2px;
-      transform: scale(0.52);
-      transform-origin: top left;
-      height: 56px;
-      overflow: hidden;
+      gap: 3px;
+      flex-wrap: wrap;
     }
     @keyframes slideIn {
       from { opacity: 0; transform: translateX(10px); }
@@ -148,9 +136,7 @@ export class HistoryComponent implements AfterViewChecked {
     return [...this.state.playHistory].reverse();
   }
 
-  nameFor(pid: number): string {
-    return playerName(this.state, pid);
-  }
+  nameFor(pid: number): string { return playerName(this.state, pid); }
 
   themeFor(pid: number): string {
     const t = playerTheme(this.state, pid);
@@ -158,14 +144,9 @@ export class HistoryComponent implements AfterViewChecked {
     return `linear-gradient(135deg, ${t.primary}, ${t.secondary})`;
   }
 
-  typeLabel(play: TrickEntry): string {
-    return COMBO_LABEL[play.combo.type];
-  }
+  typeLabel(play: TrickEntry): string { return COMBO_LABEL[play.combo.type]; }
 
   ngAfterViewChecked(): void {
-    // Keep latest play at top (we reverse the list, so scroll to top).
-    if (this.scrollEl) {
-      this.scrollEl.nativeElement.scrollTop = 0;
-    }
+    if (this.scrollEl) this.scrollEl.nativeElement.scrollTop = 0;
   }
 }

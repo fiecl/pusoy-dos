@@ -1,12 +1,35 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: pusoy-postgres
+    environment:
+      POSTGRES_USER: pusoy
+      POSTGRES_PASSWORD: pusoy
+      POSTGRES_DB: pusoy_dos
+    volumes:
+      - pusoy-postgres-data:/var/lib/postgresql/data
+    ports:
+      - "5437:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pusoy -d pusoy_dos"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
   backend:
     build: ./backend
     container_name: pusoy-backend
     environment:
       - NODE_ENV=production
-      - PORT=3000
+      - PORT=8004
+      - DATABASE_URL=postgres://pusoy:pusoy@postgres:5432/pusoy_dos
+      - JWT_SECRET=${JWT_SECRET:-dev-pusoy-dos-secret-change-me}
+    depends_on:
+      postgres:
+        condition: service_healthy
     ports:
-      - "3000:3000"
+      - "8004:8004"
     restart: unless-stopped
 
   frontend:
@@ -17,3 +40,6 @@ services:
     ports:
       - "4204:80"
     restart: unless-stopped
+
+volumes:
+  pusoy-postgres-data:

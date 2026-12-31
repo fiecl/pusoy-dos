@@ -6,6 +6,7 @@ export type ComboType =
   | 'four_kind' | 'straight_flush';
 
 export type Difficulty = 'easy' | 'medium' | 'hard';
+export type EndMode = 'first' | 'last';
 
 export interface Card {
   id: string;
@@ -51,7 +52,7 @@ export interface TrickEntry {
   combo: Combo;
 }
 
-export type ActionType = 'play' | 'pass' | 'trick_end';
+export type ActionType = 'play' | 'pass' | 'trick_end' | 'finish';
 
 export interface GameAction {
   playerId: number;
@@ -64,6 +65,7 @@ export interface GameAction {
 export interface PublicGameState {
   id: string;
   difficulty: Difficulty;
+  endMode: EndMode;
   you: Player;
   opponents: PublicPlayer[];
   currentPlayer: number;
@@ -72,15 +74,40 @@ export interface PublicGameState {
   trickHistory: TrickEntry[];
   playHistory: TrickEntry[];
   winner: number | null;
+  finishers: number[];
+  roundOver: boolean;
   mustIncludeLowest: boolean;
   message: string;
   turnCount: number;
   actionLog: GameAction[];
 }
 
-export const SUIT_SYMBOL: Record<Suit, string> = {
-  C: '♣', S: '♠', H: '♥', D: '♦',
-};
+export interface MatchConfig {
+  difficulty: Difficulty;
+  endMode: EndMode;
+  rounds: number;
+}
+
+export interface RoundResult {
+  round: number;
+  finishers: number[];
+  pointsThisRound: number[];
+}
+
+export interface PublicMatch {
+  id: string;
+  config: MatchConfig;
+  currentRound: number;
+  scores: number[];
+  roundResults: RoundResult[];
+  game: PublicGameState;
+  matchOver: boolean;
+  overallWinner: number | null;
+  playerNames: string[];
+  playerThemes: PlayerTheme[];
+}
+
+export const SUIT_SYMBOL: Record<Suit, string> = { C: '♣', S: '♠', H: '♥', D: '♦' };
 
 export const RANK_LABEL: Record<number, string> = {
   3: '3', 4: '4', 5: '5', 6: '6', 7: '7', 8: '8', 9: '9', 10: '10',
@@ -88,15 +115,12 @@ export const RANK_LABEL: Record<number, string> = {
 };
 
 export const COMBO_LABEL: Record<ComboType, string> = {
-  single: 'Single',
-  pair: 'Pair',
-  triple: 'Triple',
-  straight: 'Straight',
-  flush: 'Flush',
-  full_house: 'Full House',
-  four_kind: 'Bomb',
-  straight_flush: 'Straight Flush',
+  single: 'Single', pair: 'Pair', triple: 'Triple',
+  straight: 'Straight', flush: 'Flush', full_house: 'Full House',
+  four_kind: 'Bomb', straight_flush: 'Straight Flush',
 };
+
+export const POINTS_BY_POSITION = [3, 2, 1, 0];
 
 export function playerName(state: PublicGameState, pid: number): string {
   if (pid === 0) return state.you.name;
@@ -106,4 +130,11 @@ export function playerName(state: PublicGameState, pid: number): string {
 export function playerTheme(state: PublicGameState, pid: number): PlayerTheme | null {
   if (pid === 0) return state.you.theme;
   return state.opponents.find(o => o.id === pid)?.theme ?? null;
+}
+
+export function ordinal(n: number): string {
+  if (n === 1) return '1st';
+  if (n === 2) return '2nd';
+  if (n === 3) return '3rd';
+  return `${n}th`;
 }

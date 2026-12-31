@@ -1,26 +1,46 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
-import { Difficulty, PublicGameState } from '../models/game.models';
+import { Difficulty, EndMode, PublicMatch } from '../models/game.models';
+import { AuthService } from './auth.service';
 
 @Injectable({ providedIn: 'root' })
 export class GameService {
   private http = inject(HttpClient);
+  private auth = inject(AuthService);
   private base = '/api';
 
-  newGame(difficulty: Difficulty): Observable<PublicGameState> {
-    return this.http.post<PublicGameState>(`${this.base}/game/new`, { difficulty });
+  private opts() {
+    return { headers: this.auth.authHeaders() };
   }
 
-  getState(id: string): Observable<PublicGameState> {
-    return this.http.get<PublicGameState>(`${this.base}/game/${id}`);
+  newMatch(difficulty: Difficulty, endMode: EndMode, rounds: number): Observable<PublicMatch> {
+    return this.http.post<PublicMatch>(
+      `${this.base}/match/new`,
+      { difficulty, endMode, rounds },
+      this.opts(),
+    );
   }
 
-  play(id: string, cardIds: string[]): Observable<PublicGameState> {
-    return this.http.post<PublicGameState>(`${this.base}/game/${id}/play`, { cardIds });
+  getMatch(id: string): Observable<PublicMatch> {
+    return this.http.get<PublicMatch>(`${this.base}/match/${id}`, this.opts());
   }
 
-  pass(id: string): Observable<PublicGameState> {
-    return this.http.post<PublicGameState>(`${this.base}/game/${id}/pass`, {});
+  play(id: string, cardIds: string[]): Observable<PublicMatch> {
+    return this.http.post<PublicMatch>(
+      `${this.base}/match/${id}/play`,
+      { cardIds },
+      this.opts(),
+    );
+  }
+
+  pass(id: string): Observable<PublicMatch> {
+    return this.http.post<PublicMatch>(`${this.base}/match/${id}/pass`, {}, this.opts());
+  }
+
+  nextRound(id: string): Observable<PublicMatch> {
+    return this.http.post<PublicMatch>(
+      `${this.base}/match/${id}/next-round`, {}, this.opts(),
+    );
   }
 }

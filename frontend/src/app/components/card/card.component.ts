@@ -2,6 +2,8 @@ import { Component, Input, Output, EventEmitter, ChangeDetectionStrategy } from 
 import { CommonModule } from '@angular/common';
 import { Card, RANK_LABEL, SUIT_SYMBOL } from '../../models/game.models';
 
+export type CardSize = 'normal' | 'small' | 'tiny';
+
 @Component({
   selector: 'app-card',
   standalone: true,
@@ -15,6 +17,8 @@ import { Card, RANK_LABEL, SUIT_SYMBOL } from '../../models/game.models';
       [class.face-down]="faceDown"
       [class.playable]="!faceDown && !disabled"
       [class.disabled]="disabled"
+      [class.size-small]="size === 'small'"
+      [class.size-tiny]="size === 'tiny'"
       (click)="onClick()"
     >
       <ng-container *ngIf="!faceDown; else back">
@@ -54,17 +58,25 @@ import { Card, RANK_LABEL, SUIT_SYMBOL } from '../../models/game.models';
       flex-shrink: 0;
       overflow: hidden;
     }
+    /* Smaller variants shrink the actual layout box so flex rows don't overflow. */
+    .card.size-small {
+      width: 38px;
+      height: 54px;
+      border-radius: 6px;
+    }
+    .card.size-tiny {
+      width: 26px;
+      height: 38px;
+      border-radius: 4px;
+    }
+
     .card.playable:hover {
       transform: translateY(-14px);
-      box-shadow:
-        0 14px 24px rgba(0,0,0,0.4),
-        inset 0 1px 0 rgba(255,255,255,0.9);
+      box-shadow: 0 14px 24px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.9);
     }
     .card.selected {
       transform: translateY(-24px);
-      box-shadow:
-        0 18px 28px rgba(255, 209, 102, 0.55),
-        0 0 0 2px var(--accent) inset;
+      box-shadow: 0 18px 28px rgba(255, 209, 102, 0.55), 0 0 0 2px var(--accent) inset;
     }
     .card.disabled { filter: saturate(0.9) brightness(0.98); }
     .card.red { color: var(--red); }
@@ -85,11 +97,7 @@ import { Card, RANK_LABEL, SUIT_SYMBOL } from '../../models/game.models';
       font-family: 'Georgia', serif;
     }
     .corner.top { top: 5px; left: 6px; }
-    .corner.bottom {
-      bottom: 5px;
-      right: 6px;
-      transform: rotate(180deg);
-    }
+    .corner.bottom { bottom: 5px; right: 6px; transform: rotate(180deg); }
     .corner .rank { font-size: 15px; }
     .corner .suit { font-size: 14px; margin-top: 1px; }
     .center {
@@ -101,6 +109,17 @@ import { Card, RANK_LABEL, SUIT_SYMBOL } from '../../models/game.models';
       font-size: 34px;
       opacity: 0.9;
     }
+
+    /* Small variant scales inner elements proportionally. */
+    .card.size-small .corner.top { top: 2px; left: 3px; }
+    .card.size-small .corner.bottom { bottom: 2px; right: 3px; }
+    .card.size-small .corner .rank { font-size: 10px; }
+    .card.size-small .corner .suit { font-size: 9px; }
+    .card.size-small .center { font-size: 20px; }
+
+    .card.size-tiny .corner { display: none; }
+    .card.size-tiny .center { font-size: 14px; font-weight: 700; }
+
     .face-down {
       background: linear-gradient(135deg, #0e5339 0%, #072019 100%);
       border-color: #0a3d2e;
@@ -130,6 +149,7 @@ export class CardComponent {
   @Input() selected = false;
   @Input() disabled = false;
   @Input() faceDown = false;
+  @Input() size: CardSize = 'normal';
   @Output() cardClick = new EventEmitter<Card>();
 
   get rankLabel(): string { return this.card ? RANK_LABEL[this.card.rank] : ''; }

@@ -1,6 +1,6 @@
 import { v4 as uuid } from 'uuid';
 import {
-  Card, Combo, Difficulty, GameAction, GameState, Player,
+  Card, Combo, Difficulty, EndMode, GameAction, GameState, Player,
   PlayerTheme, PublicGameState, TrickEntry,
 } from './types';
 import {
@@ -8,10 +8,6 @@ import {
 } from './deck';
 import { beats, identifyCombo } from './combos';
 
-/**
- * CPU identities. Names only — no character artwork is bundled;
- * avatars are rendered from these theme colors + the initial letter.
- */
 const CPU_PROFILES: { name: string; theme: PlayerTheme }[] = [
   { name: 'Ichika', theme: { primary: '#5aa9ff', secondary: '#3b7bd6', accent: '#8ecaff', initial: 'I' } },
   { name: 'Saki',   theme: { primary: '#ff9a7a', secondary: '#f26f5e', accent: '#ffc19b', initial: 'S' } },
@@ -25,24 +21,43 @@ const HUMAN_THEME: PlayerTheme = {
   initial: 'Y',
 };
 
-export function createGame(difficulty: Difficulty): GameState {
+export function defaultPlayerNames(): string[] {
+  return ['You', ...CPU_PROFILES.map(p => p.name)];
+}
+
+export function defaultPlayerThemes(): PlayerTheme[] {
+  return [HUMAN_THEME, ...CPU_PROFILES.map(p => p.theme)];
+}
+
+export interface CreateGameOptions {
+  difficulty: Difficulty;
+  endMode: EndMode;
+  names?: string[];
+  themes?: PlayerTheme[];
+}
+
+export function createGame(opts: CreateGameOptions): GameState {
   const deck = shuffle(buildDeck());
   const hands = dealHands(deck, 4);
   const starter = findLowestHolder(hands);
 
+  const names = opts.names ?? defaultPlayerNames();
+  const themes = opts.themes ?? defaultPlayerThemes();
+
   const players: Player[] = hands.map((hand, i) => ({
     id: i,
-    name: i === 0 ? 'You' : CPU_PROFILES[i - 1].name,
+    name: names[i] ?? `P${i}`,
     isHuman: i === 0,
     handSize: hand.length,
     hand,
     passed: false,
-    theme: i === 0 ? HUMAN_THEME : CPU_PROFILES[i - 1].theme,
+    theme: themes[i],
   }));
 
   return {
     id: uuid(),
-    difficulty,
+    difficulty: opts.difficulty,
+    endMode: opts.endMode,
     players,
     currentPlayer: starter,
     currentCombo: null,
@@ -50,6 +65,8 @@ export function createGame(difficulty: Difficulty): GameState {
     trickHistory: [],
     playHistory: [],
     winner: null,
+    finishers: [],
+    roundOver: false,
     mustIncludeLowest: true,
     message: `${players[starter].name} starts (holds 3♣).`,
     turnCount: 0,
@@ -61,7 +78,6 @@ export class PlayError extends Error {
   constructor(msg: string) { super(msg); }
 }
 
-/** Reset the per-request action log. Server calls this before each API call. */
 export function clearActionLog(state: GameState): void {
   state.actionLog = [];
 }
@@ -71,7 +87,7 @@ export function playCards(
   playerId: number,
   cardIds: string[],
 ): GameState {
-  if (state.winner !== null) throw new PlayError('Game already over.');
+  if (state.roundOver) throw new PlayError('Round already over.');
   if (state.currentPlayer !== playerId) throw new PlayError('Not your turn.');
 
   const player = state.players[playerId];
@@ -117,29 +133,50 @@ export function playCards(
     message: `${player.name} played ${describeCombo(combo)}`,
   });
 
+  // Finishing (emptied hand).
   if (remaining.length === 0) {
-    state.winner = playerId;
-    state.message = `${player.name} wins the game!`;
+    if (!state.finishers.includes(playerId)) {
+      state.finishers.push(playerId);
+    }
+    if (state.winner === null) state.winner = playerId;
+
+    const placeNumber = state.finishers.length; // 1st, 2nd, 3rd
+    const placeLabel = ordinal(placeNumber);
+    state.actionLog.push({
+      playerId,
+      action: 'finish',
+      combo: null,
+      handSizeAfter: 0,
+      message: `${player.name} finished ${placeLabel}!`,
+    });
+    state.message += ` ${player.name} finished ${placeLabel}!`;
+  }
+
+  // Check end of round based on endMode.
+  if (isRoundOver(state)) {
+    // Last person left (if any) is the 'loser' — append to finishers so scoring is complete.
+    const remaining = state.players.filter(p => !state.finishers.includes(p.id));
+    if (remaining.length > 0) {
+      state.finishers.push(remaining[0].id);
+      state.actionLog.push({
+        playerId: remaining[0].id,
+        action: 'finish',
+        combo: null,
+        handSizeAfter: remaining[0].hand.length,
+        message: `${remaining[0].name} came last.`,
+      });
+    }
+    state.roundOver = true;
+    state.message = buildRoundEndMessage(state);
     return state;
   }
 
-  state.currentPlayer = nextActivePlayer(state, playerId);
-  if (state.currentPlayer === state.currentComboOwner) {
-    resetTrick(state);
-    state.actionLog.push({
-      playerId: state.currentPlayer,
-      action: 'trick_end',
-      combo: null,
-      handSizeAfter: state.players[state.currentPlayer].hand.length,
-      message: `New trick — ${state.players[state.currentPlayer].name} leads`,
-    });
-    state.message += ` New trick — ${state.players[state.currentPlayer].name} leads.`;
-  }
+  advanceTurn(state, playerId);
   return state;
 }
 
 export function passTurn(state: GameState, playerId: number): GameState {
-  if (state.winner !== null) throw new PlayError('Game already over.');
+  if (state.roundOver) throw new PlayError('Round already over.');
   if (state.currentPlayer !== playerId) throw new PlayError('Not your turn.');
   if (!state.currentCombo) throw new PlayError('Cannot pass when leading.');
   if (state.mustIncludeLowest) throw new PlayError('Cannot pass the opening play.');
@@ -157,43 +194,108 @@ export function passTurn(state: GameState, playerId: number): GameState {
     message: `${player.name} passed`,
   });
 
-  state.currentPlayer = nextActivePlayer(state, playerId);
-
-  if (state.currentPlayer === state.currentComboOwner) {
-    resetTrick(state);
-    state.actionLog.push({
-      playerId: state.currentPlayer,
-      action: 'trick_end',
-      combo: null,
-      handSizeAfter: state.players[state.currentPlayer].hand.length,
-      message: `New trick — ${state.players[state.currentPlayer].name} leads`,
-    });
-    state.message += ` New trick — ${state.players[state.currentPlayer].name} leads.`;
-  }
+  advanceTurn(state, playerId);
   return state;
 }
 
+/**
+ * Decide whose turn it is next.
+ * Trick ends when everyone with cards (except the combo owner) has passed.
+ */
+function advanceTurn(state: GameState, from: number): void {
+  // Count players still in the trick: those with cards AND not passed.
+  // (The combo owner may or may not still have cards.)
+  const stillIn = state.players.filter(
+    p => p.hand.length > 0 && !p.passed,
+  );
+
+  const ownerHasCards =
+    state.currentComboOwner !== null &&
+    state.players[state.currentComboOwner].hand.length > 0;
+
+  // Trick ends when nobody else can respond.
+  // Case A: owner has cards, only they are left in the trick.
+  // Case B: owner is out, everyone remaining (with cards) has passed.
+  const trickEnded = ownerHasCards
+    ? stillIn.length === 1 && stillIn[0].id === state.currentComboOwner
+    : state.currentCombo !== null && stillIn.every(p => p.passed);
+
+  if (trickEnded && state.currentCombo) {
+    // Decide who leads next.
+    let leader: number;
+    if (ownerHasCards) {
+      leader = state.currentComboOwner!;
+    } else {
+      // Next player with cards after the owner.
+      leader = nextWithCards(state, state.currentComboOwner ?? from);
+    }
+    resetTrick(state);
+    state.currentPlayer = leader;
+    state.actionLog.push({
+      playerId: leader,
+      action: 'trick_end',
+      combo: null,
+      handSizeAfter: state.players[leader].hand.length,
+      message: `New trick — ${state.players[leader].name} leads`,
+    });
+    state.message += ` New trick — ${state.players[leader].name} leads.`;
+    return;
+  }
+
+  // Otherwise rotate to the next active player.
+  state.currentPlayer = nextActivePlayer(state, from);
+}
+
 function nextActivePlayer(state: GameState, from: number): number {
-  let p = (from + 1) % 4;
-  for (let safety = 0; safety < 8; safety++) {
-    if (state.players[p].hand.length === 0) {
-      p = (p + 1) % 4;
-      continue;
-    }
-    if (state.players[p].passed && p !== state.currentComboOwner) {
-      p = (p + 1) % 4;
-      continue;
-    }
+  for (let i = 1; i <= 4; i++) {
+    const p = (from + i) % 4;
+    if (state.players[p].hand.length === 0) continue;
+    if (state.players[p].passed) continue;
     return p;
   }
-  return p;
+  return from;
+}
+
+function nextWithCards(state: GameState, from: number): number {
+  for (let i = 1; i <= 4; i++) {
+    const p = (from + i) % 4;
+    if (state.players[p].hand.length > 0) return p;
+  }
+  return from;
 }
 
 function resetTrick(state: GameState) {
   state.currentCombo = null;
   state.currentComboOwner = null;
   state.trickHistory = [];
-  for (const p of state.players) p.passed = false;
+  for (const p of state.players) {
+    // Keep passed=false only for players who still have cards.
+    p.passed = false;
+  }
+}
+
+function isRoundOver(state: GameState): boolean {
+  if (state.endMode === 'first') {
+    return state.finishers.length >= 1;
+  }
+  // 'last' mode — play until 3 are out, leaving 1 loser.
+  return state.finishers.length >= 3;
+}
+
+function buildRoundEndMessage(state: GameState): string {
+  const parts: string[] = [];
+  state.finishers.forEach((pid, idx) => {
+    const name = state.players[pid].name;
+    parts.push(`${ordinal(idx + 1)}: ${name}`);
+  });
+  return `Round over — ${parts.join(' · ')}`;
+}
+
+function ordinal(n: number): string {
+  if (n === 1) return '1st';
+  if (n === 2) return '2nd';
+  if (n === 3) return '3rd';
+  return `${n}th`;
 }
 
 export function describeCombo(c: Combo): string {
@@ -205,6 +307,7 @@ export function publicState(state: GameState): PublicGameState {
   return {
     id: state.id,
     difficulty: state.difficulty,
+    endMode: state.endMode,
     you: state.players[0],
     opponents: state.players.slice(1).map(p => ({
       id: p.id,
@@ -220,6 +323,8 @@ export function publicState(state: GameState): PublicGameState {
     trickHistory: state.trickHistory,
     playHistory: state.playHistory,
     winner: state.winner,
+    finishers: state.finishers,
+    roundOver: state.roundOver,
     mustIncludeLowest: state.mustIncludeLowest,
     message: state.message,
     turnCount: state.turnCount,

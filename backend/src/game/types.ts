@@ -3,28 +3,15 @@
  *
  * Rank order (low to high): 3, 4, 5, 6, 7, 8, 9, 10, J, Q, K, A, 2
  * Suit order (low to high): Clubs < Spades < Hearts < Diamonds
- *   (per user's house rule: diamonds is the highest suit)
- *
- * Lowest card in deck  = 3 of Clubs
- * Highest card in deck = 2 of Diamonds
  */
 
 export type Suit = 'C' | 'S' | 'H' | 'D';
-
 export const SUITS: Suit[] = ['C', 'S', 'H', 'D'];
-
-export const SUIT_RANK: Record<Suit, number> = {
-  C: 1, S: 2, H: 3, D: 4,
-};
-
-export const SUIT_SYMBOL: Record<Suit, string> = {
-  C: '♣', S: '♠', H: '♥', D: '♦',
-};
+export const SUIT_RANK: Record<Suit, number> = { C: 1, S: 2, H: 3, D: 4 };
+export const SUIT_SYMBOL: Record<Suit, string> = { C: '♣', S: '♠', H: '♥', D: '♦' };
 
 export const RANKS = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] as const;
-
 export type Rank = typeof RANKS[number];
-
 export const RANK_LABEL: Record<number, string> = {
   3: '3', 4: '4', 5: '5', 6: '6', 7: '7', 8: '8', 9: '9', 10: '10',
   11: 'J', 12: 'Q', 13: 'K', 14: 'A', 15: '2',
@@ -55,12 +42,14 @@ export const FIVE_CARD_STRENGTH: Record<ComboType, number> = {
 
 export type Difficulty = 'easy' | 'medium' | 'hard';
 
-/** Visual theme for a player avatar — pure UI metadata. */
+/** When the round ends. */
+export type EndMode = 'first' | 'last';
+
 export interface PlayerTheme {
-  primary: string;   // main gradient top
-  secondary: string; // main gradient bottom
-  accent: string;    // highlight ring color
-  initial: string;   // single letter shown in avatar
+  primary: string;
+  secondary: string;
+  accent: string;
+  initial: string;
 }
 
 export interface Player {
@@ -87,35 +76,39 @@ export interface TrickEntry {
   combo: Combo;
 }
 
-/** A single step in a per-request action log. */
 export interface GameAction {
   playerId: number;
-  action: 'play' | 'pass' | 'trick_end';
-  combo: Combo | null;         // null for pass / trick_end
-  handSizeAfter: number;       // player's hand size after action
-  message: string;             // short human-readable description
+  action: 'play' | 'pass' | 'trick_end' | 'finish';
+  combo: Combo | null;
+  handSizeAfter: number;
+  message: string;
 }
 
 export interface GameState {
   id: string;
   difficulty: Difficulty;
+  endMode: EndMode;
   players: Player[];
   currentPlayer: number;
   currentCombo: Combo | null;
   currentComboOwner: number | null;
   trickHistory: TrickEntry[];
   playHistory: TrickEntry[];
+  /** First player to empty their hand (the round winner). */
   winner: number | null;
+  /** Players in the order they finished (emptied their hand). */
+  finishers: number[];
+  roundOver: boolean;
   mustIncludeLowest: boolean;
   message: string;
   turnCount: number;
-  /** Actions taken since the last API response. Reset per request. */
   actionLog: GameAction[];
 }
 
 export interface PublicGameState {
   id: string;
   difficulty: Difficulty;
+  endMode: EndMode;
   you: Player;
   opponents: PublicPlayer[];
   currentPlayer: number;
@@ -124,8 +117,53 @@ export interface PublicGameState {
   trickHistory: TrickEntry[];
   playHistory: TrickEntry[];
   winner: number | null;
+  finishers: number[];
+  roundOver: boolean;
   mustIncludeLowest: boolean;
   message: string;
   turnCount: number;
   actionLog: GameAction[];
+}
+
+/* ---------- Match (rounds + scoring) ---------- */
+
+export interface MatchConfig {
+  difficulty: Difficulty;
+  endMode: EndMode;
+  rounds: number;  // 1..10
+}
+
+/** Points per finishing position. Index 0 = 1st place, etc. */
+export const POINTS_BY_POSITION = [3, 2, 1, 0];
+
+export interface RoundResult {
+  round: number;
+  finishers: number[];        // order of finish
+  pointsThisRound: number[];  // per playerId
+}
+
+export interface Match {
+  id: string;
+  config: MatchConfig;
+  currentRound: number;         // 1-indexed
+  scores: number[];             // cumulative, per playerId
+  roundResults: RoundResult[];
+  game: GameState;              // active round
+  matchOver: boolean;
+  overallWinner: number | null;
+  playerNames: string[];        // stable across rounds
+  playerThemes: PlayerTheme[];
+}
+
+export interface PublicMatch {
+  id: string;
+  config: MatchConfig;
+  currentRound: number;
+  scores: number[];
+  roundResults: RoundResult[];
+  game: PublicGameState;
+  matchOver: boolean;
+  overallWinner: number | null;
+  playerNames: string[];
+  playerThemes: PlayerTheme[];
 }

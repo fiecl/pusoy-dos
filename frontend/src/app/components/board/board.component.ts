@@ -5,7 +5,10 @@ import { OpponentComponent } from '../opponent/opponent.component';
 import { PlayAreaComponent } from '../play-area/play-area.component';
 import { HistoryComponent } from '../history/history.component';
 import { AvatarComponent } from '../avatar/avatar.component';
-import { Card, COMBO_LABEL, ComboType, PublicGameState } from '../../models/game.models';
+import { ScoreboardComponent } from '../scoreboard/scoreboard.component';
+import {
+  Card, COMBO_LABEL, ComboType, PublicGameState, PublicMatch,
+} from '../../models/game.models';
 import { ComboService } from '../../services/combo.service';
 
 @Component({
@@ -13,7 +16,7 @@ import { ComboService } from '../../services/combo.service';
   standalone: true,
   imports: [
     CommonModule, CardComponent, OpponentComponent, PlayAreaComponent,
-    HistoryComponent, AvatarComponent,
+    HistoryComponent, AvatarComponent, ScoreboardComponent,
   ],
   template: `
     <div class="board">
@@ -21,11 +24,17 @@ import { ComboService } from '../../services/combo.service';
         <div class="brand">
           <span class="brand-icon">🃏</span>
           <span class="brand-text">Pusoy Dos</span>
-          <span class="difficulty pill" [class]="state.difficulty">
-            {{ state.difficulty }}
+          <span class="difficulty pill" [class]="match.config.difficulty">
+            {{ match.config.difficulty }}
+          </span>
+          <span class="mode pill" [class]="match.config.endMode">
+            {{ match.config.endMode === 'first' ? 'First-winner' : 'Keep-playing' }}
+          </span>
+          <span class="round-pill">
+            Round <strong>{{ match.currentRound }}</strong> / {{ match.config.rounds }}
           </span>
         </div>
-        <button class="btn link" (click)="newGame.emit()">New game</button>
+        <button class="btn link" (click)="newGame.emit()">End match</button>
       </div>
 
       <div class="main-grid">
@@ -34,7 +43,7 @@ import { ComboService } from '../../services/combo.service';
             <app-opponent
               *ngFor="let opp of state.opponents"
               [player]="opp"
-              [isActive]="state.currentPlayer === opp.id && state.winner === null && !isAnimating"
+              [isActive]="state.currentPlayer === opp.id && !state.roundOver && !isAnimating"
             />
           </div>
 
@@ -47,7 +56,7 @@ import { ComboService } from '../../services/combo.service';
           </div>
 
           <div class="bottom">
-            <div class="selection-bar" *ngIf="state.winner === null">
+            <div class="selection-bar" *ngIf="!state.roundOver">
               <div class="you-info">
                 <app-avatar [theme]="state.you.theme" size="sm" [active]="isYourTurn && !isAnimating" />
                 <div>
@@ -69,32 +78,19 @@ import { ComboService } from '../../services/combo.service';
               </div>
 
               <div class="actions">
-                <button
-                  class="btn clear"
+                <button class="btn clear"
                   [disabled]="selected.size === 0 || !isYourTurn || isAnimating"
                   (click)="clearSelection()"
                 >Clear</button>
-                <button
-                  class="btn pass"
+                <button class="btn pass"
                   [disabled]="!canPass || isAnimating"
                   (click)="pass.emit()"
                 >Pass</button>
-                <button
-                  class="btn play"
+                <button class="btn play"
                   [disabled]="!canPlay || isAnimating"
                   (click)="submitPlay()"
                 >Play</button>
               </div>
-            </div>
-
-            <div class="winner-bar" *ngIf="state.winner !== null">
-              <div class="win-text">
-                <span *ngIf="state.winner === 0">🏆 Congratulations, you win!</span>
-                <span *ngIf="state.winner !== 0">
-                  {{ winnerName }} wins — try again?
-                </span>
-              </div>
-              <button class="btn play big" (click)="newGame.emit()">New round</button>
             </div>
 
             <div class="hand">
@@ -102,14 +98,18 @@ import { ComboService } from '../../services/combo.service';
                 *ngFor="let c of sortedHand; trackBy: cardTrack"
                 [card]="c"
                 [selected]="selected.has(c.id)"
-                [disabled]="!isYourTurn || state.winner !== null || isAnimating"
+                [disabled]="!isYourTurn || state.roundOver || isAnimating"
                 (cardClick)="toggleCard(c)"
               />
+              <div *ngIf="sortedHand.length === 0" class="empty-hand">
+                You're out — nice!
+              </div>
             </div>
           </div>
         </div>
 
         <div class="side-col">
+          <app-scoreboard [match]="match" />
           <app-history [state]="state" />
         </div>
       </div>
@@ -121,19 +121,22 @@ import { ComboService } from '../../services/combo.service';
       inset: 0;
       display: flex;
       flex-direction: column;
-      padding: 14px 18px;
-      gap: 10px;
+      padding: 12px 18px;
+      gap: 8px;
     }
     .top-bar {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 6px 10px;
+      padding: 4px 10px;
+      flex-wrap: wrap;
+      gap: 8px;
     }
     .brand {
       display: flex;
       align-items: center;
       gap: 10px;
+      flex-wrap: wrap;
     }
     .brand-icon { font-size: 22px; }
     .brand-text {
@@ -143,7 +146,7 @@ import { ComboService } from '../../services/combo.service';
       letter-spacing: 2px;
       font-family: 'Georgia', serif;
     }
-    .difficulty {
+    .pill {
       padding: 3px 10px;
       border-radius: 12px;
       font-size: 10px;
@@ -154,22 +157,34 @@ import { ComboService } from '../../services/combo.service';
     .difficulty.easy { background: rgba(127, 217, 127, 0.2); color: #7fd97f; }
     .difficulty.medium { background: rgba(255, 209, 102, 0.2); color: var(--accent); }
     .difficulty.hard { background: rgba(255, 130, 102, 0.2); color: #ff8266; }
+    .mode.first { background: rgba(93, 155, 255, 0.18); color: #8ecaff; }
+    .mode.last  { background: rgba(255, 128, 168, 0.18); color: #ffb3cf; }
+    .round-pill {
+      font-size: 12px;
+      color: var(--muted);
+      background: rgba(0,0,0,0.3);
+      padding: 4px 10px;
+      border-radius: 12px;
+    }
+    .round-pill strong { color: var(--paper); font-weight: 700; }
 
     .main-grid {
       flex: 1;
       display: grid;
       grid-template-columns: 1fr 280px;
-      gap: 16px;
+      gap: 14px;
       min-height: 0;
     }
     .stage-col {
       display: grid;
       grid-template-rows: auto 1fr auto;
-      gap: 16px;
+      gap: 14px;
       min-width: 0;
     }
     .side-col {
-      display: flex;
+      display: grid;
+      grid-template-rows: auto 1fr;
+      gap: 10px;
       min-height: 0;
     }
 
@@ -196,15 +211,16 @@ import { ComboService } from '../../services/combo.service';
       font-size: 14px;
       color: var(--paper);
       border: 1px solid rgba(255,255,255,0.08);
-      transition: all 0.3s ease;
+      max-width: 90%;
+      text-align: center;
     }
     .bottom {
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 10px;
       align-items: center;
     }
-    .selection-bar, .winner-bar {
+    .selection-bar {
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -234,16 +250,7 @@ import { ComboService } from '../../services/combo.service';
     .selection-info .invalid { color: var(--red); }
     .selection-info .muted { color: var(--muted); font-style: italic; }
 
-    .winner-bar {
-      justify-content: space-between;
-      gap: 24px;
-    }
-    .win-text { font-size: 18px; font-weight: 700; color: var(--gold); }
-
-    .actions {
-      display: flex;
-      gap: 8px;
-    }
+    .actions { display: flex; gap: 8px; }
     .btn {
       padding: 8px 18px;
       border-radius: 12px;
@@ -265,7 +272,6 @@ import { ComboService } from '../../services/combo.service';
       letter-spacing: 1.5px;
     }
     .btn.link:hover { color: var(--paper); }
-    .btn.big { padding: 10px 28px; font-size: 15px; }
 
     .hand {
       display: flex;
@@ -274,10 +280,17 @@ import { ComboService } from '../../services/combo.service';
       justify-content: center;
       padding: 8px;
       max-width: 90vw;
+      min-height: 110px;
+    }
+    .empty-hand {
+      padding: 32px 20px;
+      color: var(--muted);
+      font-style: italic;
     }
   `],
 })
 export class BoardComponent implements OnChanges {
+  @Input({ required: true }) match!: PublicMatch;
   @Input({ required: true }) state!: PublicGameState;
   @Input() isAnimating = false;
   @Input() liveMessage: string | null = null;
@@ -307,7 +320,7 @@ export class BoardComponent implements OnChanges {
   }
 
   get isYourTurn(): boolean {
-    return this.state.currentPlayer === 0 && this.state.winner === null;
+    return this.state.currentPlayer === 0 && !this.state.roundOver;
   }
 
   get selectedCards(): Card[] {
@@ -337,19 +350,13 @@ export class BoardComponent implements OnChanges {
     return opp?.name ?? null;
   }
 
-  get winnerName(): string {
-    const w = this.state.winner;
-    if (w === null) return '';
-    if (w === 0) return this.state.you.name;
-    return this.state.opponents.find(o => o.id === w)?.name ?? 'Opponent';
-  }
-
   get displayMessage(): string {
     return this.liveMessage ?? this.state.message;
   }
 
   get youStatus(): string {
-    if (this.state.winner !== null) return 'Game over';
+    if (this.state.roundOver) return 'Round over';
+    if (this.state.you.hand.length === 0) return 'Finished';
     if (this.isAnimating) return 'Watching…';
     if (this.isYourTurn && this.state.mustIncludeLowest) return 'You lead with 3♣';
     if (this.isYourTurn && !this.state.currentCombo) return 'Your lead';
