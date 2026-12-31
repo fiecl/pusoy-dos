@@ -1,0 +1,62 @@
+:root {
+  --felt-dark:   #06251a;
+  --felt-mid:    #0a3d2e;
+  --felt-light:  #0e5339;
+  --gold:        #ffd166;
+  --gold-deep:   #d4a017;
+  --ink:         #0a0e0b;
+  --paper:       #f4ead5;
+  --red:         #c93434;
+  --blue:        #1d4a8f;
+  --muted:       #9fa397;
+  --accent:      #ffd166;
+  --panel:       rgba(10, 30, 22, 0.55);
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  color: var(--paper);
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 20% 20%, rgba(255, 209, 102, 0.08) 0%, transparent 50%),
+    radial-gradient(ellipse at 80% 80%, rgba(93, 155, 255, 0.07) 0%, transparent 55%),
+    radial-gradient(ellipse at center, var(--felt-light) 0%, var(--felt-dark) 100%);
+  background-attachment: fixed;
+  letter-spacing: 0.2px;
+}
+
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background-image:
+    repeating-linear-gradient(45deg, transparent 0 20px, rgba(0,0,0,0.04) 20px 21px),
+    repeating-linear-gradient(-45deg, transparent 0 20px, rgba(0,0,0,0.04) 20px 21px);
+  pointer-events: none;
+  z-index: 0;
+}
+
+app-root {
+  position: relative;
+  z-index: 1;
+  display: block;
+  height: 100%;
+}
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:disabled { cursor: not-allowed; opacity: 0.4; }
+
+::selection {
+  background: var(--accent);
+  color: var(--ink);
+}

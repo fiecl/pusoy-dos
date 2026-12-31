@@ -1,0 +1,19 @@
+services:
+  backend:
+    build: ./backend
+    container_name: pusoy-backend
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+    ports:
+      - "3000:3000"
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    container_name: pusoy-frontend
+    depends_on:
+      - backend
+    ports:
+      - "4204:80"
+    restart: unless-stopped
